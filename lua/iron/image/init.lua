@@ -11,6 +11,10 @@
 
 ---@class iron.image.Lang
 ---@field prepare fun(cmd: string[], env: table<string, string>): string[], table<string, string>
+--- Opens an interactive file the repl saved next to a PNG. Returns false
+--- when it doesn't handle that kind of file; calls fallback(reason) when
+--- it can't open it after all.
+---@field open? fun(path: string, dir: string, fallback: fun(reason: string)): boolean
 
 ---@class iron.image.Protocol
 ---@field detect fun(): boolean
@@ -36,6 +40,7 @@
 ---@field chunks string[]
 
 ---@class iron.image.Session
+---@field lang iron.image.Lang
 ---@field namespace integer
 ---@field protocol iron.image.Protocol
 ---@field max_images integer
@@ -120,11 +125,17 @@ local free_namespace = function()
   end
 end
 
+--- Frees an image and every file saved for it (<id>.png, <id>.pickle, ...)
 ---@param session iron.image.Session
 ---@param entry iron.image.Entry
 local forget = function(session, entry)
   pcall(session.protocol.delete, entry.id)
-  os.remove(entry.path)
+  local stem = entry.id .. "."
+  for name in vim.fs.dir(session.dir) do
+    if name:sub(1, #stem) == stem then
+      os.remove(session.dir .. "/" .. name)
+    end
+  end
 end
 
 --- Saves a PNG to the session dir and draws it
@@ -132,7 +143,6 @@ end
 ---@param pending iron.image.Pending
 ---@param png string
 local store = function(session, pending, png)
-  vim.fn.mkdir(session.dir, "p")
   local path = ("%s/%d.png"):format(session.dir, pending.id)
   local file = assert(io.open(path, "wb"))
   file:write(png)
@@ -294,10 +304,10 @@ image.attach = function(ft, repl, bufnr, current_bufnr)
     warn("images disabled, " .. tostring(prepared_cmd))
     return repl
   end
-  prepared_env.IRON_IMAGE_NAMESPACE = tostring(namespace)
 
   ---@type iron.image.Session
   local session = {
+    lang = lang,
     namespace = namespace,
     protocol = protocol,
     max_images = settings.max_images,
@@ -308,6 +318,11 @@ image.attach = function(ft, repl, bufnr, current_bufnr)
       .. bufnr,
   }
   sessions[bufnr] = session
+  -- The repl writes its own files (e.g. <id>.pickle) here, so it must exist
+  -- before the repl starts
+  vim.fn.mkdir(session.dir, "p")
+  prepared_env.IRON_IMAGE_NAMESPACE = tostring(namespace)
+  prepared_env.IRON_IMAGE_DIR = session.dir
 
   vim.api.nvim_create_autocmd("TermRequest", {
     group = group,
@@ -355,23 +370,71 @@ image.enabled = function(bufnr)
   return sessions[bufnr] ~= nil
 end
 
+--- The image covering a buffer line, or the latest one
+---@param session iron.image.Session
+---@param row integer? 1-indexed buffer line
+---@return iron.image.Entry?
+local find_entry = function(session, row)
+  if row then
+    for _, entry in ipairs(session.images) do
+      if entry.row and row >= entry.row and row < entry.row + entry.rows then
+        return entry
+      end
+    end
+  end
+  return session.images[#session.images]
+end
+
+--- The interactive file the repl saved for an image, e.g. <id>.pickle
+---@param session iron.image.Session
+---@param entry iron.image.Entry
+---@return string? path
+local interactive_file = function(session, entry)
+  local stem = entry.id .. "."
+  for name in vim.fs.dir(session.dir) do
+    if name:sub(1, #stem) == stem and name ~= stem .. "png" then
+      return session.dir .. "/" .. name
+    end
+  end
+end
+
 --- Finds the image covering a buffer line, or the latest one
 ---@param bufnr integer repl buffer
 ---@param row integer? 1-indexed buffer line
 ---@return string? path to the PNG
 image.find = function(bufnr, row)
   local session = sessions[bufnr]
-  if not session or #session.images == 0 then
-    return nil
+  local entry = session and find_entry(session, row)
+  return entry and entry.path
+end
+
+--- Opens an image's interactive version when it has one, else the PNG
+---@param bufnr integer repl buffer
+---@param row integer? 1-indexed buffer line
+---@return boolean found whether there was an image to open
+image.open = function(bufnr, row)
+  local session = sessions[bufnr]
+  local entry = session and find_entry(session, row)
+  if not entry then
+    return false
   end
-  if row then
-    for _, entry in ipairs(session.images) do
-      if entry.row and row >= entry.row and row < entry.row + entry.rows then
-        return entry.path
-      end
-    end
+
+  local path = interactive_file(session, entry)
+  if not path then
+    vim.ui.open(entry.path)
+    return true
   end
-  return session.images[#session.images].path
+
+  local fallback = function(reason)
+    warn("interactive view failed, " .. reason)
+    vim.ui.open(entry.path)
+  end
+  if session.lang.open and session.lang.open(path, session.dir, fallback) then
+    return true
+  end
+  -- HTML opens in a browser whatever the language
+  vim.ui.open(vim.endswith(path, ".html") and path or entry.path)
+  return true
 end
 
 return image
