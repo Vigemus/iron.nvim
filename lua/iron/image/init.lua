@@ -29,7 +29,7 @@
 ---@class iron.image.Entry
 ---@field id integer
 ---@field path string
----@field row integer? first buffer line the image covers
+---@field mark integer? extmark on the first buffer line the image covers
 ---@field rows integer
 
 ---@class iron.image.Pending
@@ -40,6 +40,7 @@
 ---@field chunks string[]
 
 ---@class iron.image.Session
+---@field bufnr integer repl buffer
 ---@field lang iron.image.Lang
 ---@field namespace integer
 ---@field protocol iron.image.Protocol
@@ -63,6 +64,8 @@ local max_rows, max_cols = 20, 256
 ---@type table<integer, iron.image.Session>
 local sessions = {}
 local group = vim.api.nvim_create_augroup("IronImages", { clear = true })
+-- Extmarks follow an image's lines as the terminal trims its scrollback
+local marks = vim.api.nvim_create_namespace("iron.image")
 
 ---@param msg string
 local warn = function(msg)
@@ -130,6 +133,9 @@ end
 ---@param entry iron.image.Entry
 local forget = function(session, entry)
   pcall(session.protocol.delete, entry.id)
+  if entry.mark then
+    pcall(vim.api.nvim_buf_del_extmark, session.bufnr, marks, entry.mark)
+  end
   local stem = entry.id .. "."
   for name in vim.fs.dir(session.dir) do
     if name:sub(1, #stem) == stem then
@@ -149,10 +155,23 @@ local store = function(session, pending, png)
   file:close()
 
   session.protocol.render(pending.id, png, pending.rows, pending.cols)
+  local mark
+  if pending.row then
+    local ok, id = pcall(
+      vim.api.nvim_buf_set_extmark,
+      session.bufnr,
+      marks,
+      pending.row - 1,
+      0,
+      -- invalidate flags the mark once its line is trimmed away
+      { invalidate = true, strict = false }
+    )
+    mark = ok and id or nil
+  end
   table.insert(session.images, {
     id = pending.id,
     path = path,
-    row = pending.row,
+    mark = mark,
     rows = pending.rows,
   })
   if #session.images > session.max_images then
@@ -313,6 +332,7 @@ image.attach = function(ft, repl, bufnr, current_bufnr)
 
   ---@type iron.image.Session
   local session = {
+    bufnr = bufnr,
     lang = lang,
     namespace = namespace,
     protocol = protocol,
@@ -376,6 +396,27 @@ image.enabled = function(bufnr)
   return sessions[bufnr] ~= nil
 end
 
+--- The first buffer line an image covers now, nil once it was trimmed
+---@param session iron.image.Session
+---@param entry iron.image.Entry
+---@return integer? row 1-indexed buffer line
+local entry_row = function(session, entry)
+  if not entry.mark then
+    return nil
+  end
+  local ok, pos = pcall(
+    vim.api.nvim_buf_get_extmark_by_id,
+    session.bufnr,
+    marks,
+    entry.mark,
+    { details = true }
+  )
+  if not ok or #pos == 0 or pos[3].invalid then
+    return nil
+  end
+  return pos[1] + 1
+end
+
 --- The image covering a buffer line, or the latest one
 ---@param session iron.image.Session
 ---@param row integer? 1-indexed buffer line
@@ -383,7 +424,8 @@ end
 local find_entry = function(session, row)
   if row then
     for _, entry in ipairs(session.images) do
-      if entry.row and row >= entry.row and row < entry.row + entry.rows then
+      local start = entry_row(session, entry)
+      if start and row >= start and row < start + entry.rows then
         return entry
       end
     end
