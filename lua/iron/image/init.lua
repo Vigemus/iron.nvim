@@ -265,6 +265,12 @@ image.attach = function(ft, repl, bufnr, current_bufnr)
     return repl
   end
 
+  -- TermRequest passes the sequence and cursor as a table since 0.11
+  if vim.fn.has("nvim-0.11") == 0 then
+    warn("images disabled, they need Neovim 0.11 or newer")
+    return repl
+  end
+
   local has_lang, lang = pcall(require, "iron.image.lang." .. ft)
   if not has_lang then
     warn("image support is not available for " .. ft)

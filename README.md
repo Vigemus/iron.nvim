@@ -50,6 +50,7 @@ iron.setup {
         block_dividers = { "# %%", "#%%" },
         env = {PYTHON_BASIC_REPL = "1"}, --this is needed for python3.13 and up.
         -- Inline images (matplotlib, IPython display) in kitty/ghostty.
+        -- Needs Neovim 0.11+.
         -- true auto-detects the terminal, or { protocol = "kitty", max_images = 100 }.
         -- Save one with :IronImageSave, open it with :IronImageOpen.
         image = false,
