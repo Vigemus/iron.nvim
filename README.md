@@ -49,10 +49,24 @@ iron.setup {
         format = common.bracketed_paste_python,
         block_dividers = { "# %%", "#%%" },
         env = {PYTHON_BASIC_REPL = "1"}, --this is needed for python3.13 and up.
-        -- Inline images (matplotlib, IPython display) in kitty/ghostty.
+        -- image below is experimental and is only supported for python.
+        -- Inline images in kitty/ghostty, for python and ipython REPLs.
         -- Needs Neovim 0.11+.
         -- true auto-detects the terminal, or { protocol = "kitty", max_images = 100 }.
         -- Save one with :IronImageSave, open it with :IronImageOpen.
+        --
+        -- Shown inline, with no imports needed:
+        --   matplotlib  plt.show()  (:IronImageOpen reopens it in a window)
+        --   Pillow      img.show()
+        --   plotly      fig.show()  (needs kaleido + Chrome;
+        --                            :IronImageOpen opens it in the browser)
+        --   ipython     display(x) or a bare x, for anything with a PNG form
+        -- Libraries built on these work too: seaborn, pandas .plot(),
+        -- xarray, geopandas, plotly express, ... (call plt.show() for
+        -- matplotlib ones). SVG/HTML-only output (bokeh, altair, graphviz)
+        -- and libraries with their own windows (cv2.imshow) are not shown.
+        -- Anything else: save a PNG and call iron_image.display("x.png"),
+        -- or add an integration (see python/iron_image/integrations/).
         image = false,
       }
     },

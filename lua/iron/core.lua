@@ -39,13 +39,8 @@ new_repl.create = function(ft, bufnr, current_bufnr, cleanup)
   end
 
   if repl.image then
-    local ok, result = pcall(
-      require("iron.image").attach,
-      ft,
-      repl,
-      bufnr,
-      current_bufnr
-    )
+    local ok, result =
+      pcall(require("iron.image").attach, ft, repl, bufnr, current_bufnr)
     if not ok then
       if cleanup ~= nil then
         cleanup()
