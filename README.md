@@ -4,7 +4,7 @@ Interactive Repls Over Neovim.
 
 ## What is iron.nvim
 
-[![asciicast](https://asciinema.org/a/495376.svg)](https://asciinema.org/a/495376)
+![iron.nvim demo](assets/demo.gif)
 Iron allows you to quickly interact with the repl without having to leave your
 work buffer
 
